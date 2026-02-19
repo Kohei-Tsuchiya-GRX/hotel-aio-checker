@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AIO分析チェッカー</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #242834;
+    --border: #2e3345;
+    --text: #e4e6f0;
+    --text-muted: #8b8fa3;
+    --accent: #6c63ff;
+    --accent-glow: rgba(108, 99, 255, 0.15);
+    --green: #34d399;
+    --red: #f87171;
+    --yellow: #fbbf24;
+    --blue: #60a5fa;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", -apple-system, sans-serif;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+  header {
+    padding: 40px 0 24px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 32px;
+  }
+
+  header h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, #6c63ff, #60a5fa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  header p {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    margin-top: 4px;
+  }
+
+  .loading {
+    text-align: center;
+    color: var(--text-muted);
+    padding: 80px 0;
+    font-size: 1.1rem;
+  }
+
+  .no-data {
+    text-align: center;
+    padding: 80px 20px;
+    color: var(--text-muted);
+  }
+
+  .no-data h2 { color: var(--text); margin-bottom: 16px; font-size: 1.3rem; }
+  .no-data p { max-width: 500px; margin: 0 auto 12px; font-size: 0.95rem; }
+  .no-data code {
+    background: var(--surface2);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+  }
+
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+    margin-bottom: 36px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    transition: border-color 0.2s;
+  }
+
+  .card:hover { border-color: var(--accent); }
+
+  .card-keyword {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+
+  .card-store {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-bottom: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .card-rank-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+  }
+
+  .card-rank {
+    font-size: 2.8rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .card-rank-suffix {
+    font-size: 1rem;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+
+  .card-trend {
+    margin-left: auto;
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 8px;
+    margin-bottom: 4px;
+  }
+
+  .trend-up { color: var(--green); background: rgba(52, 211, 153, 0.1); }
+  .trend-down { color: var(--red); background: rgba(248, 113, 113, 0.1); }
+  .trend-same { color: var(--yellow); background: rgba(251, 191, 36, 0.1); }
+  .trend-new { color: var(--blue); background: rgba(96, 165, 250, 0.1); }
+  .trend-out { color: var(--text-muted); background: var(--surface2); }
+
+  .rank-color-top { color: var(--green); }
+  .rank-color-mid { color: var(--yellow); }
+  .rank-color-low { color: var(--red); }
+  .rank-color-out { color: var(--text-muted); }
+
+  .section-title {
+    font-size: 1.2rem;
+    font-weight: 700;
+    margin-bottom: 20px;
+    padding-left: 12px;
+    border-left: 3px solid var(--accent);
+  }
+
+  .chart-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 36px;
+  }
+
+  .chart-wrap {
+    position: relative;
+    height: 320px;
+  }
+
+  .detail-section { margin-bottom: 48px; }
+
+  .detail-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .detail-header h3 { font-size: 1rem; font-weight: 600; }
+
+  .detail-header .badge {
+    font-size: 0.75rem;
+    padding: 2px 10px;
+    border-radius: 99px;
+    background: var(--accent-glow);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .detail-toggle {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    transition: transform 0.2s;
+  }
+
+  .history-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+  }
+
+  .history-table th {
+    text-align: left;
+    color: var(--text-muted);
+    font-weight: 500;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .history-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .history-table tr:last-child td { border-bottom: none; }
+
+  .history-table tr:hover td { background: var(--surface2); }
+
+  .stores-cell {
+    max-width: 400px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+  }
+
+  .stores-cell.expanded {
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .stores-toggle {
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 0.8rem;
+    margin-left: 4px;
+  }
+
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 24px 0 40px;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+    text-align: center;
+  }
+
+  @media (max-width: 640px) {
+    .summary-grid { grid-template-columns: 1fr; }
+    header h1 { font-size: 1.35rem; }
+    .card-rank { font-size: 2.2rem; }
+    .chart-wrap { height: 240px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>AIO 分析チェッカー</h1>
+    <p>Gemini AI におけるキーワード別・店舗ランキング推移</p>
+  </header>
+
+  <main id="app">
+    <div class="loading" id="loading">データを読み込んでいます...</div>
+  </main>
+
+  <footer>
+    <p>毎日 JST 9:00 に自動計測 &middot; Powered by Gemini API &amp; GitHub Actions</p>
+  </footer>
+</div>
+
+<script>
+const COLORS = [
+  "#6c63ff", "#60a5fa", "#34d399", "#fbbf24",
+  "#f87171", "#a78bfa", "#f472b6", "#38bdf8",
+];
+
+async function loadData() {
+  try {
+    const res = await fetch("data/rankings.json");
+    if (!res.ok) throw new Error("fetch failed");
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function rankColor(rank) {
+  if (rank === null || rank === undefined) return "rank-color-out";
+  if (rank <= 3) return "rank-color-top";
+  if (rank <= 10) return "rank-color-mid";
+  return "rank-color-low";
+}
+
+function trendInfo(history) {
+  if (history.length < 2) return { cls: "trend-new", label: "NEW" };
+  const curr = history[history.length - 1].rank;
+  const prev = history[history.length - 2].rank;
+  if (curr === null) return { cls: "trend-out", label: "圏外" };
+  if (prev === null) return { cls: "trend-up", label: "▲ ランクイン" };
+  const diff = prev - curr;
+  if (diff > 0) return { cls: "trend-up", label: `▲ ${diff}UP` };
+  if (diff < 0) return { cls: "trend-down", label: `▼ ${Math.abs(diff)}DOWN` };
+  return { cls: "trend-same", label: "→ 変動なし" };
+}
+
+function renderNoData() {
+  return `
+    <div class="no-data">
+      <h2>まだデータがありません</h2>
+      <p>config.json にキーワードと店舗名を設定し、GitHub Actions を実行してください。</p>
+      <p>手動実行: リポジトリの <code>Actions</code> タブ → <code>Daily AIO Ranking Check</code> → <code>Run workflow</code></p>
+    </div>`;
+}
+
+function renderSummaryCards(entries) {
+  return entries.map(([, entry]) => {
+    const h = entry.history;
+    const latest = h.length > 0 ? h[h.length - 1] : null;
+    const rank = latest?.rank;
+    const trend = trendInfo(h);
+    const rankDisplay = rank != null ? rank : "—";
+    const totalDisplay = latest ? `/ ${latest.total}` : "";
+
+    return `
+      <div class="card">
+        <div class="card-keyword">${escHtml(entry.keyword)}</div>
+        <div class="card-store">${escHtml(entry.target_store)}</div>
+        <div class="card-rank-row">
+          <span class="card-rank ${rankColor(rank)}">${rankDisplay}</span>
+          <span class="card-rank-suffix">位 ${totalDisplay}</span>
+          <span class="card-trend ${trend.cls}">${trend.label}</span>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function renderChart(entries) {
+  const allDates = new Set();
+  entries.forEach(([, e]) => e.history.forEach(h => allDates.add(h.date)));
+  const dates = [...allDates].sort();
+
+  const datasets = entries.map(([, entry], i) => {
+    const dateMap = {};
+    entry.history.forEach(h => { dateMap[h.date] = h.rank; });
+    return {
+      label: `${entry.keyword} → ${entry.target_store}`,
+      data: dates.map(d => dateMap[d] ?? null),
+      borderColor: COLORS[i % COLORS.length],
+      backgroundColor: COLORS[i % COLORS.length] + "22",
+      tension: 0.3,
+      pointRadius: 5,
+      pointHoverRadius: 7,
+      spanGaps: false,
+    };
+  });
+
+  return { dates, datasets };
+}
+
+function renderDetail(key, entry, idx) {
+  const id = `detail-${idx}`;
+  const rows = [...entry.history].reverse().map(h => {
+    const rankStr = h.rank != null ? `<span class="${rankColor(h.rank)}" style="font-weight:700">${h.rank}位</span>` : '<span class="rank-color-out">圏外</span>';
+    const storesStr = h.stores ? h.stores.map((s, i) => `${i + 1}. ${escHtml(s)}`).join("、") : "—";
+    return `
+      <tr>
+        <td>${h.date}</td>
+        <td>${rankStr}</td>
+        <td>${h.total || "—"}</td>
+        <td class="stores-cell" title="${escHtml(storesStr)}">${storesStr}</td>
+      </tr>`;
+  }).join("");
+
+  return `
+    <div class="detail-section">
+      <div class="detail-header" onclick="toggleDetail('${id}')">
+        <h3>${escHtml(entry.keyword)}</h3>
+        <span class="badge">${escHtml(entry.target_store)}</span>
+        <span class="detail-toggle" id="${id}-toggle">▼ 詳細</span>
+      </div>
+      <div id="${id}" style="display:none">
+        <div style="overflow-x:auto">
+          <table class="history-table">
+            <thead><tr><th>日付</th><th>順位</th><th>件数</th><th>Gemini 回答リスト</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+}
+
+function toggleDetail(id) {
+  const el = document.getElementById(id);
+  const toggle = document.getElementById(id + "-toggle");
+  if (el.style.display === "none") {
+    el.style.display = "block";
+    toggle.textContent = "▲ 閉じる";
+  } else {
+    el.style.display = "none";
+    toggle.textContent = "▼ 詳細";
+  }
+}
+
+function escHtml(s) {
+  const d = document.createElement("div");
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+async function main() {
+  const data = await loadData();
+  const app = document.getElementById("app");
+
+  if (!data || Object.keys(data).length === 0) {
+    app.innerHTML = renderNoData();
+    return;
+  }
+
+  const entries = Object.entries(data);
+  const hasHistory = entries.some(([, e]) => e.history.length > 0);
+
+  if (!hasHistory) {
+    app.innerHTML = renderNoData();
+    return;
+  }
+
+  let html = "";
+
+  html += `<div class="summary-grid">${renderSummaryCards(entries)}</div>`;
+
+  html += `<div class="section-title">ランキング推移</div>`;
+  html += `<div class="chart-container"><div class="chart-wrap"><canvas id="rankChart"></canvas></div></div>`;
+
+  html += `<div class="section-title">日別詳細</div>`;
+  entries.forEach(([key, entry], i) => {
+    html += renderDetail(key, entry, i);
+  });
+
+  app.innerHTML = html;
+
+  const chartInfo = renderChart(entries);
+  new Chart(document.getElementById("rankChart"), {
+    type: "line",
+    data: {
+      labels: chartInfo.dates,
+      datasets: chartInfo.datasets,
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          reverse: true,
+          min: 1,
+          title: { display: true, text: "順位", color: "#8b8fa3" },
+          ticks: { color: "#8b8fa3", stepSize: 1 },
+          grid: { color: "#2e3345" },
+        },
+        x: {
+          ticks: { color: "#8b8fa3", maxRotation: 45 },
+          grid: { color: "#2e3345" },
+        },
+      },
+      plugins: {
+        legend: {
+          labels: { color: "#e4e6f0", usePointStyle: true, padding: 20 },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const v = ctx.parsed.y;
+              return v != null ? `${ctx.dataset.label}: ${v}位` : `${ctx.dataset.label}: 圏外`;
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+main();
+</script>
+</body>
+</html>
